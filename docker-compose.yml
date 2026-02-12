@@ -1,0 +1,75 @@
+version: "3.8"
+
+services:
+  traefik:
+    image: traefik:v2.4.2
+    container_name: traefik
+    command:
+      - "--log.level=DEBUG"
+      - "--api=true"
+      - "--api.dashboard=true"
+      - "--api.insecure=true" # Don't do that in production
+      - "--providers.docker"
+      - "--entrypoints.web.address=:80"
+    labels: {}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8080:8080"
+      - "80:80"
+
+  rabbitmq:
+    image: rabbitmq:3.8-management
+    container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: user
+      RABBITMQ_DEFAULT_PASS: password
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    expose:
+      - "5672"
+      - "15672"
+
+  consumer:
+    container_name: consumer
+    build:
+      context: .
+      args:
+        SERVICE_NAME: consumer
+    environment:
+      MONGO_URI: mongodb://admin:admin@mongo:27017/
+      RABBITMQ_URL: amqp://user:password@rabbitmq:5672/
+    restart: on-failure
+    depends_on:
+      - rabbitmq
+
+  orders:
+    container_name: orders
+    build:
+      context: .
+      args:
+        SERVICE_NAME: orders
+    environment:
+      MONGO_URI: mongodb://admin:admin@mongo:27017/
+      RABBITMQ_URL: amqp://user:password@rabbitmq:5672/
+    labels:
+      - traefik.http.routers.orders.rule=Host(`localhost`)
+      - traefik.http.services.orders.loadbalancer.server.port=4000
+    restart: on-failure
+    expose:
+      - "4000"
+    depends_on:
+      - mongo
+      - rabbitmq
+
+  mongo:
+    container_name: mongo
+    image: mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin
+    ports:
+      - "27017:27017"
+    expose:
+      - "27017"
